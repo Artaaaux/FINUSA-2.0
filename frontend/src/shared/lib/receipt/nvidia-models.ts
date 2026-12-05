@@ -44,12 +44,14 @@ export class NvidiaModelsError extends Error {
   }
 }
 
-export const DEFAULT_VISION_MODEL = "meta/llama-3.2-11b-vision-instruct";
-export const FALLBACK_VISION_MODEL = "meta/llama-3.2-90b-vision-instruct";
+export const DEFAULT_VISION_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+export const FALLBACK_VISION_MODEL = "nvidia/cosmos-reason2-8b";
 export const DEFAULT_TEXT_MODEL = DEFAULT_VISION_MODEL;
 
 // Models known to be EOL/sunset on NVIDIA NIM or text-only (cannot accept image_url)
 export const SUNSET_OR_NON_VISION_MODELS = new Set([
+  "meta/llama-3.2-11b-vision-instruct", // Sunset on NVIDIA NIM (410 Gone since 2026-11-05)
+  "meta/llama-3.2-90b-vision-instruct", // Sunset on NVIDIA NIM (410 Gone since 2026-11-05)
   "meta/llama-3.1-70b-instruct",
   "meta/llama-3.1-8b-instruct",
   "meta/llama-3.1-405b-instruct",
@@ -65,7 +67,7 @@ export const LEGACY_WEAK_VISION_MODELS = new Set<string>([]);
 /**
  * High-performance Dual-Provider AI Client with Fast Failover.
  * Primary: Databyte AI (qwen/qwen3.8-flash) - Ultra fast (1-3s)
- * Failover: NVIDIA NIM (meta/llama-3.2-11b-vision-instruct) - Resilient backup
+ * Failover: NVIDIA NIM (nvidia/nemotron-3.5-super-vl-120b-a12b) - Resilient backup
  */
 export class NvidiaModelsClient {
   public primaryApiKey: string;
@@ -101,12 +103,11 @@ export class NvidiaModelsClient {
         config.endpoint ||
         process.env.PRIMARY_AI_API_ENDPOINT ||
         process.env.DATABYTE_API_ENDPOINT ||
-        process.env.MECUTIN_API_ENDPOINT ||
         "https://ai.databyte.co.id/v1";
-      this.primaryEndpoint =
-        this.primaryApiKey.startsWith("sk-db-") && configuredEndpoint.includes("mecutinai.com")
-          ? "https://ai.databyte.co.id/v1"
-          : configuredEndpoint;
+      // Auto-migrate legacy mecutinai.com env vars in Vercel/production to Databyte AI
+      this.primaryEndpoint = configuredEndpoint.includes("mecutinai.com")
+        ? "https://ai.databyte.co.id/v1"
+        : configuredEndpoint;
       this.primaryModel =
         config.model ||
         process.env.PRIMARY_AI_MODEL ||
@@ -155,12 +156,14 @@ export class NvidiaModelsClient {
         process.env.DATABYTE_API_KEY ||
         process.env.MECUTIN_API_KEY ||
         "";
-      this.backupEndpoint =
+      const configuredBackupEndpoint =
         config.backupEndpoint ||
         process.env.BACKUP_AI_API_ENDPOINT ||
         process.env.DATABYTE_API_ENDPOINT ||
-        process.env.MECUTIN_API_ENDPOINT ||
         "https://ai.databyte.co.id/v1";
+      this.backupEndpoint = configuredBackupEndpoint.includes("mecutinai.com")
+        ? "https://ai.databyte.co.id/v1"
+        : configuredBackupEndpoint;
       this.backupModel =
         config.backupModel ||
         process.env.BACKUP_AI_MODEL ||
@@ -203,6 +206,9 @@ export class NvidiaModelsClient {
     }
 
     // Databyte AI / OpenAI-compatible provider
+    if (endpoint.includes("databyte.co.id") && (!candidate || candidate === "qwen3.8-flash")) {
+      return "qwen/qwen3.8-flash";
+    }
     return candidate || "qwen/qwen3.8-flash";
   }
 
@@ -364,6 +370,7 @@ export class NvidiaModelsClient {
     const timer = setTimeout(() => controller.abort(), timeout);
 
     const isDatabyte = endpoint.includes("databyte.co.id");
+    const isNvidiaNemotron = endpoint.includes("nvidia.com") && model.includes("nemotron");
     const baseBody = {
       model,
       messages,
@@ -375,6 +382,7 @@ export class NvidiaModelsClient {
       ...baseBody,
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       ...(isDatabyte ? { reasoning: { effort: "none", enabled: false } } : {}),
+      ...(isNvidiaNemotron ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     };
 
     try {
@@ -403,11 +411,12 @@ export class NvidiaModelsClient {
           errorText ||
           `HTTP ${response.status} ${response.statusText}`;
 
-        // If response_format or reasoning is rejected by endpoint, retry immediately with plain baseBody
+        // If response_format or thinking params are rejected by endpoint, retry immediately with plain baseBody
         if (
           response.status === 400 &&
           ((jsonMode && errorText.includes("response_format")) ||
-            (isDatabyte && errorText.includes("reasoning")))
+            (isDatabyte && errorText.includes("reasoning")) ||
+            (isNvidiaNemotron && errorText.includes("chat_template_kwargs")))
         ) {
           const fallbackRes = await fetch(url, {
             method: "POST",

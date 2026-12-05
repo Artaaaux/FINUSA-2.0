@@ -67,7 +67,7 @@ export function AdminInfoModal({ isOpen, onClose }: AdminInfoModalProps) {
               <div>
                 <strong className="text-white block font-semibold">AI Vision Engine Cerdas</strong>
                 <span className="text-slate-400 text-[11px]">
-                  Didukung integrasi Databyte AI Qwen 3.8 Flash Vision dan NVIDIA NIM Llama 3.2 11B untuk pemrosesan struk belanja instan.
+                  Didukung integrasi Databyte AI Qwen 3.8 Flash Vision dan NVIDIA NIM Nemotron 3.5 VL untuk pemrosesan struk belanja instan.
                 </span>
               </div>
             </div>
