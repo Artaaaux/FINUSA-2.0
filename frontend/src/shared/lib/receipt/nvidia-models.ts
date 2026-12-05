@@ -64,7 +64,7 @@ export const LEGACY_WEAK_VISION_MODELS = new Set<string>([]);
 
 /**
  * High-performance Dual-Provider AI Client with Fast Failover.
- * Primary: MecutinAI (qwen3.8-flash) - Ultra fast (1-3s)
+ * Primary: Databyte AI (qwen/qwen3.8-flash) - Ultra fast (1-3s)
  * Failover: NVIDIA NIM (meta/llama-3.2-11b-vision-instruct) - Resilient backup
  */
 export class NvidiaModelsClient {
@@ -81,30 +81,38 @@ export class NvidiaModelsClient {
   private maxRetries: number;
 
   constructor(config: NvidiaModelsConfig = {}) {
-    // Detect if custom Primary (MecutinAI) is configured
+    // Detect if custom Primary (Databyte AI / OpenAI-compatible) is configured
     const hasCustomPrimary = Boolean(
       config.apiKey ||
       process.env.PRIMARY_AI_API_KEY ||
+      process.env.DATABYTE_API_KEY ||
       process.env.MECUTIN_API_KEY
     );
 
     if (hasCustomPrimary) {
-      // Primary: MecutinAI
+      // Primary: Databyte AI / Custom OpenAI-compatible provider
       this.primaryApiKey =
         config.apiKey ||
         process.env.PRIMARY_AI_API_KEY ||
+        process.env.DATABYTE_API_KEY ||
         process.env.MECUTIN_API_KEY ||
         "";
-      this.primaryEndpoint =
+      const configuredEndpoint =
         config.endpoint ||
         process.env.PRIMARY_AI_API_ENDPOINT ||
+        process.env.DATABYTE_API_ENDPOINT ||
         process.env.MECUTIN_API_ENDPOINT ||
-        "https://mecutinai.com/api/v1";
+        "https://ai.databyte.co.id/v1";
+      this.primaryEndpoint =
+        this.primaryApiKey.startsWith("sk-db-") && configuredEndpoint.includes("mecutinai.com")
+          ? "https://ai.databyte.co.id/v1"
+          : configuredEndpoint;
       this.primaryModel =
         config.model ||
         process.env.PRIMARY_AI_MODEL ||
+        process.env.DATABYTE_VISION_MODEL ||
         process.env.MECUTIN_VISION_MODEL ||
-        "qwen3.8-flash";
+        "qwen/qwen3.8-flash";
 
       // Backup: NVIDIA NIM
       this.backupApiKey =
@@ -140,22 +148,25 @@ export class NvidiaModelsClient {
         process.env.NVIDIA_API_MODEL ||
         DEFAULT_VISION_MODEL;
 
-      // Backup: MecutinAI or custom backup if configured
+      // Backup: Databyte AI or custom backup if configured
       this.backupApiKey =
         config.backupApiKey ||
         process.env.BACKUP_AI_API_KEY ||
+        process.env.DATABYTE_API_KEY ||
         process.env.MECUTIN_API_KEY ||
         "";
       this.backupEndpoint =
         config.backupEndpoint ||
         process.env.BACKUP_AI_API_ENDPOINT ||
+        process.env.DATABYTE_API_ENDPOINT ||
         process.env.MECUTIN_API_ENDPOINT ||
-        "https://mecutinai.com/api/v1";
+        "https://ai.databyte.co.id/v1";
       this.backupModel =
         config.backupModel ||
         process.env.BACKUP_AI_MODEL ||
+        process.env.DATABYTE_VISION_MODEL ||
         process.env.MECUTIN_VISION_MODEL ||
-        "qwen3.8-flash";
+        "qwen/qwen3.8-flash";
     }
 
     // Fast primary timeout (18s) to guarantee plenty of headroom for backup failover without hitting 60s gateway timeout
@@ -191,8 +202,8 @@ export class NvidiaModelsClient {
       return candidate;
     }
 
-    // MecutinAI / OpenAI-compatible provider
-    return candidate || "qwen3.8-flash";
+    // Databyte AI / OpenAI-compatible provider
+    return candidate || "qwen/qwen3.8-flash";
   }
 
   /**
@@ -352,11 +363,18 @@ export class NvidiaModelsClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
 
+    const isDatabyte = endpoint.includes("databyte.co.id");
     const baseBody = {
       model,
       messages,
       temperature: 0.1,
       max_tokens: maxTokens,
+    };
+
+    const requestBody = {
+      ...baseBody,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      ...(isDatabyte ? { reasoning: { effort: "none", enabled: false } } : {}),
     };
 
     try {
@@ -366,9 +384,7 @@ export class NvidiaModelsClient {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify(
-          jsonMode ? { ...baseBody, response_format: { type: "json_object" } } : baseBody
-        ),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
 
@@ -387,8 +403,12 @@ export class NvidiaModelsClient {
           errorText ||
           `HTTP ${response.status} ${response.statusText}`;
 
-        // If response_format is rejected by endpoint, retry immediately without response_format
-        if (jsonMode && response.status === 400 && errorText.includes("response_format")) {
+        // If response_format or reasoning is rejected by endpoint, retry immediately with plain baseBody
+        if (
+          response.status === 400 &&
+          ((jsonMode && errorText.includes("response_format")) ||
+            (isDatabyte && errorText.includes("reasoning")))
+        ) {
           const fallbackRes = await fetch(url, {
             method: "POST",
             headers: {

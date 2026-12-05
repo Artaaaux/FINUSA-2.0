@@ -69,7 +69,7 @@ export function AdminHeader({ onRefresh, isLoading }: AdminHeaderProps) {
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
           <span className="text-slate-400">AI Vision Engine:</span>
-          <span className="text-slate-200 font-medium">MeCutinAI + NVIDIA NIM</span>
+          <span className="text-slate-200 font-medium">Databyte AI + NVIDIA NIM</span>
         </div>
 
         <span className="text-slate-600 hidden sm:inline">&bull;</span>
