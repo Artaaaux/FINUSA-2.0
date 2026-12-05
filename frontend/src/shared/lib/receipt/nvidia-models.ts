@@ -66,7 +66,7 @@ export const LEGACY_WEAK_VISION_MODELS = new Set<string>([]);
 
 /**
  * High-performance Dual-Provider AI Client with Fast Failover.
- * Primary: Databyte AI (qwen/qwen3.8-flash) - Ultra fast (1-3s)
+ * Primary: Databyte AI (tencent/hy4-flash) - Ultra cheap ($0.07/1M) & fast (2s)
  * Failover: NVIDIA NIM (nvidia/nemotron-3.5-super-vl-120b-a12b) - Resilient backup
  */
 export class NvidiaModelsClient {
@@ -112,8 +112,7 @@ export class NvidiaModelsClient {
         config.model ||
         process.env.PRIMARY_AI_MODEL ||
         process.env.DATABYTE_VISION_MODEL ||
-        process.env.MECUTIN_VISION_MODEL ||
-        "qwen/qwen3.8-flash";
+        "tencent/hy4-flash";
 
       // Backup: NVIDIA NIM
       this.backupApiKey =
@@ -168,8 +167,7 @@ export class NvidiaModelsClient {
         config.backupModel ||
         process.env.BACKUP_AI_MODEL ||
         process.env.DATABYTE_VISION_MODEL ||
-        process.env.MECUTIN_VISION_MODEL ||
-        "qwen/qwen3.8-flash";
+        "tencent/hy4-flash";
     }
 
     // Fast primary timeout (18s) to guarantee plenty of headroom for backup failover without hitting 60s gateway timeout
@@ -205,11 +203,11 @@ export class NvidiaModelsClient {
       return candidate;
     }
 
-    // Databyte AI / OpenAI-compatible provider
+    // Databyte AI / OpenAI-compatible provider (auto-migrate legacy qwen3.8-flash env var to cheapest vision model)
     if (endpoint.includes("databyte.co.id") && (!candidate || candidate === "qwen3.8-flash")) {
-      return "qwen/qwen3.8-flash";
+      return "tencent/hy4-flash";
     }
-    return candidate || "qwen/qwen3.8-flash";
+    return candidate || "tencent/hy4-flash";
   }
 
   /**
