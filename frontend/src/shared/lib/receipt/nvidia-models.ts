@@ -66,7 +66,7 @@ export const LEGACY_WEAK_VISION_MODELS = new Set<string>([]);
 
 /**
  * High-performance Dual-Provider AI Client with Fast Failover.
- * Primary: Databyte AI (tencent/hy4-flash) - Ultra cheap ($0.07/1M) & fast (2s)
+ * Primary: 100MilionSeek (deepseek-v4.1-flash-free) - Free Multimodal Vision
  * Failover: NVIDIA NIM (nvidia/nemotron-3.5-super-vl-120b-a12b) - Resilient backup
  */
 export class NvidiaModelsClient {
@@ -83,7 +83,7 @@ export class NvidiaModelsClient {
   private maxRetries: number;
 
   constructor(config: NvidiaModelsConfig = {}) {
-    // Detect if custom Primary (Databyte AI / OpenAI-compatible) is configured
+    // Detect if custom Primary (100MilionSeek / OpenAI-compatible) is configured
     const hasCustomPrimary = Boolean(
       config.apiKey ||
       process.env.PRIMARY_AI_API_KEY ||
@@ -92,7 +92,7 @@ export class NvidiaModelsClient {
     );
 
     if (hasCustomPrimary) {
-      // Primary: Databyte AI / Custom OpenAI-compatible provider
+      // Primary: 100MilionSeek / Custom OpenAI-compatible provider
       this.primaryApiKey =
         config.apiKey ||
         process.env.PRIMARY_AI_API_KEY ||
@@ -103,16 +103,19 @@ export class NvidiaModelsClient {
         config.endpoint ||
         process.env.PRIMARY_AI_API_ENDPOINT ||
         process.env.DATABYTE_API_ENDPOINT ||
-        "https://ai.databyte.co.id/v1";
-      // Auto-migrate legacy mecutinai.com env vars in Vercel/production to Databyte AI
-      this.primaryEndpoint = configuredEndpoint.includes("mecutinai.com")
-        ? "https://ai.databyte.co.id/v1"
+        "https://100milionseek.top/v1";
+      // Auto-migrate legacy mecutinai.com / databyte.co.id env vars or hms-* keys to 100milionseek.top
+      const isLegacyOrHms =
+        this.primaryApiKey.startsWith("hms-") ||
+        configuredEndpoint.includes("mecutinai.com") ||
+        configuredEndpoint.includes("databyte.co.id");
+      this.primaryEndpoint = isLegacyOrHms
+        ? "https://100milionseek.top/v1"
         : configuredEndpoint;
       this.primaryModel =
         config.model ||
         process.env.PRIMARY_AI_MODEL ||
-        process.env.DATABYTE_VISION_MODEL ||
-        "tencent/hy4-flash";
+        "deepseek-v4.1-flash-free";
 
       // Backup: NVIDIA NIM
       this.backupApiKey =
@@ -148,7 +151,7 @@ export class NvidiaModelsClient {
         process.env.NVIDIA_API_MODEL ||
         DEFAULT_VISION_MODEL;
 
-      // Backup: Databyte AI or custom backup if configured
+      // Backup: 100MilionSeek or custom backup if configured
       this.backupApiKey =
         config.backupApiKey ||
         process.env.BACKUP_AI_API_KEY ||
@@ -159,20 +162,22 @@ export class NvidiaModelsClient {
         config.backupEndpoint ||
         process.env.BACKUP_AI_API_ENDPOINT ||
         process.env.DATABYTE_API_ENDPOINT ||
-        "https://ai.databyte.co.id/v1";
-      this.backupEndpoint = configuredBackupEndpoint.includes("mecutinai.com")
-        ? "https://ai.databyte.co.id/v1"
-        : configuredBackupEndpoint;
+        "https://100milionseek.top/v1";
+      this.backupEndpoint =
+        this.backupApiKey.startsWith("hms-") ||
+        configuredBackupEndpoint.includes("mecutinai.com") ||
+        configuredBackupEndpoint.includes("databyte.co.id")
+          ? "https://100milionseek.top/v1"
+          : configuredBackupEndpoint;
       this.backupModel =
         config.backupModel ||
         process.env.BACKUP_AI_MODEL ||
-        process.env.DATABYTE_VISION_MODEL ||
-        "tencent/hy4-flash";
+        "deepseek-v4.1-flash-free";
     }
 
-    // Fast primary timeout (18s) to guarantee plenty of headroom for backup failover without hitting 60s gateway timeout
-    this.primaryTimeoutMs = 18000;
-    this.backupTimeoutMs = 25000;
+    // 30s primary timeout accommodates reasoning models while leaving 24s headroom for backup failover (<60s Vercel maxDuration)
+    this.primaryTimeoutMs = 30000;
+    this.backupTimeoutMs = 24000;
     this.maxRetries = config.maxRetries ?? 1;
   }
 
@@ -203,11 +208,23 @@ export class NvidiaModelsClient {
       return candidate;
     }
 
-    // Databyte AI / OpenAI-compatible provider (auto-migrate legacy qwen3.8-flash env var to cheapest vision model)
+    // 100MilionSeek only serves deepseek-v4.1-flash-free on /v1/chat/completions
+    if (
+      endpoint.includes("100milionseek.top") &&
+      (!candidate ||
+        candidate === "qwen3.8-flash" ||
+        candidate === "qwen/qwen3.8-flash" ||
+        candidate === "tencent/hy4-flash" ||
+        candidate === "jev-1.13-free")
+    ) {
+      return "deepseek-v4.1-flash-free";
+    }
+
+    // Databyte AI / OpenAI-compatible provider
     if (endpoint.includes("databyte.co.id") && (!candidate || candidate === "qwen3.8-flash")) {
       return "tencent/hy4-flash";
     }
-    return candidate || "tencent/hy4-flash";
+    return candidate || "deepseek-v4.1-flash-free";
   }
 
   /**
@@ -362,7 +379,7 @@ export class NvidiaModelsClient {
     const timeout = opts.timeoutMs || this.primaryTimeoutMs;
     const maxRetries = opts.maxRetries ?? this.maxRetries;
     const jsonMode = opts.jsonMode ?? true;
-    const maxTokens = opts.maxTokens || 2048;
+    const maxTokens = opts.maxTokens || 4096;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);

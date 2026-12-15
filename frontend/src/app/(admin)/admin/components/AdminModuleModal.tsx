@@ -79,7 +79,7 @@ export function AdminModuleModal({
       statLabel: "Total Struk Belanja",
       statValue: stats?.totalReceiptPhotos ?? 0,
       description:
-        "Sistem ekstraksi struk belanja pintar menggunakan arsitektur dual-AI: Databyte AI HY4 Flash Vision dengan fallback NVIDIA NIM Nemotron 3.5 VL.",
+        "Sistem ekstraksi struk belanja pintar menggunakan arsitektur dual-AI: 100MilionSeek DeepSeek V4.1 Flash Vision dengan fallback NVIDIA NIM Nemotron 3.5 VL.",
       features: [
         "Ekstraksi teks otomatis & pemisahan item struk",
         "Deteksi total belanja, tanggal, dan nama merchant",
